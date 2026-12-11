@@ -109,6 +109,10 @@ Removed Items
    =======================================================
 
 
+* net/mana: Removed the automatic recovery from device reset added in 26.07.
+  On a fatal device event, the driver raises ``RTE_ETH_EVENT_INTR_RMV``
+  and recovery is done by netvsc or by the application using hotplug.
+
 * ethdev: Removed the experimental function
   ``rte_eth_module_eeprom_parse()``
   and the type ``rte_eth_module_eeprom_field_cb``,
