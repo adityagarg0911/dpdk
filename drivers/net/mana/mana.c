@@ -1033,6 +1033,37 @@ mana_ibv_device_to_pci_addr(const struct ibv_device *device,
 }
 
 /*
+ * The device is gone (reset or hot removal). Stop the datapath and
+ * tell the application once; recovery is left to the application or
+ * to netvsc, which detach and re-attach the device using hotplug.
+ */
+static void
+mana_dev_fatal(struct mana_priv *priv)
+{
+	struct rte_eth_dev *dev = &rte_eth_devices[priv->port_id];
+
+	if (priv->rmv_notified)
+		return;
+	priv->rmv_notified = true;
+
+	DRV_LOG(ERR, "Port %u device fatal error, stopping datapath",
+		priv->port_id);
+
+	if (dev->data->dev_started) {
+		dev->tx_pkt_burst = mana_tx_burst_removed;
+		dev->rx_pkt_burst = mana_rx_burst_removed;
+		rte_eth_fp_ops[priv->port_id].rx_pkt_burst = mana_rx_burst_removed;
+		rte_eth_fp_ops[priv->port_id].tx_pkt_burst = mana_tx_burst_removed;
+		rte_mb();
+
+		mana_mp_req_on_rxtx(dev, MANA_MP_REQ_STOP_RXTX);
+	}
+
+	if (dev->data->dev_conf.intr_conf.rmv)
+		rte_eth_dev_callback_process(dev, RTE_ETH_EVENT_INTR_RMV, NULL);
+}
+
+/*
  * Interrupt handler from IB layer to notify this device is being removed.
  */
 static void
@@ -1044,17 +1075,14 @@ mana_intr_handler(void *arg)
 
 	/* Read and ack all messages from IB device */
 	while (true) {
-		if (ibv_get_async_event(ctx, &event))
+		if (ibv_get_async_event(ctx, &event)) {
+			if (errno == EIO)
+				mana_dev_fatal(priv);
 			break;
-
-		if (event.event_type == IBV_EVENT_DEVICE_FATAL) {
-			struct rte_eth_dev *dev;
-
-			dev = &rte_eth_devices[priv->port_id];
-			if (dev->data->dev_conf.intr_conf.rmv)
-				rte_eth_dev_callback_process(dev,
-					RTE_ETH_EVENT_INTR_RMV, NULL);
 		}
+
+		if (event.event_type == IBV_EVENT_DEVICE_FATAL)
+			mana_dev_fatal(priv);
 
 		ibv_ack_async_event(&event);
 	}

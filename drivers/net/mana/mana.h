@@ -365,6 +365,7 @@ struct mana_priv {
 	void *db_page;
 	struct rte_eth_rss_conf rss_conf;
 	struct rte_intr_handle *intr_handle;
+	bool rmv_notified;
 	int max_rx_queues;
 	int max_tx_queues;
 	int max_rx_desc;

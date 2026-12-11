@@ -56,6 +56,22 @@ Driver compilation and testing
 
 Refer to the document :doc:`build_and_test` for details.
 
+Device removal and reset
+------------------------
+
+When the device is reset for servicing or is removed,
+the kernel reports a fatal event.
+The driver then stops the datapath of the affected port
+and, if ``intr_conf.rmv`` is set in the port configuration,
+raises ``RTE_ETH_EVENT_INTR_RMV`` once.
+The driver does not recover the port by itself.
+
+When the device is used through the netvsc PMD,
+netvsc switches to the synthetic path, detaches the device
+and attaches it again once it comes back.
+Other applications should handle ``RTE_ETH_EVENT_INTR_RMV``
+and use hotplug to close the port and probe the device again.
+
 Runtime Configuration
 ---------------------
 
