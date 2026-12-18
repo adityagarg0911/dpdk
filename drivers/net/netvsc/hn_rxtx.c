@@ -1018,15 +1018,21 @@ hn_dev_rx_queue_setup(struct rte_eth_dev *dev,
 
 fail:
 	rte_ring_free(rxq->rx_ring);
-	/* Only free rxq if it was created in this function. */
-	if (!dev->data->rx_queues[queue_idx])
+	rxq->rx_ring = NULL;
+	rxq->mb_pool = NULL;
+	/*
+	 * Only free rxq if it was created in this function.
+	 * The primary queue is needed for control operations
+	 * and is freed on close.
+	 */
+	if (rxq != hv->primary && !dev->data->rx_queues[queue_idx])
 		hn_rx_queue_free_common(rxq);
 
 	return error;
 }
 
 static void
-hn_rx_queue_free(struct hn_rx_queue *rxq, bool keep_primary)
+hn_rx_queue_free(struct hn_rx_queue *rxq)
 {
 
 	if (!rxq)
@@ -1039,7 +1045,7 @@ hn_rx_queue_free(struct hn_rx_queue *rxq, bool keep_primary)
 	hn_vf_rx_queue_release(rxq->hv, rxq->queue_id);
 
 	/* Keep primary queue to allow for control operations */
-	if (keep_primary && rxq == rxq->hv->primary)
+	if (rxq == rxq->hv->primary)
 		return;
 
 	hn_rx_queue_free_common(rxq);
@@ -1052,7 +1058,7 @@ hn_dev_rx_queue_release(struct rte_eth_dev *dev, uint16_t qid)
 
 	PMD_INIT_FUNC_TRACE();
 
-	hn_rx_queue_free(rxq, true);
+	hn_rx_queue_free(rxq);
 }
 
 /*
@@ -1701,12 +1707,13 @@ hn_recv_pkts(void *prxq, struct rte_mbuf **rx_pkts, uint16_t nb_pkts)
 void
 hn_dev_free_queues(struct rte_eth_dev *dev)
 {
+	struct hn_data *hv = dev->data->dev_private;
 	unsigned int i;
 
 	for (i = 0; i < dev->data->nb_rx_queues; i++) {
 		struct hn_rx_queue *rxq = dev->data->rx_queues[i];
 
-		hn_rx_queue_free(rxq, false);
+		hn_rx_queue_free(rxq);
 		dev->data->rx_queues[i] = NULL;
 	}
 	dev->data->nb_rx_queues = 0;
@@ -1716,4 +1723,8 @@ hn_dev_free_queues(struct rte_eth_dev *dev)
 		dev->data->tx_queues[i] = NULL;
 	}
 	dev->data->nb_tx_queues = 0;
+
+	/* Primary queue is not in rx_queues[] if its setup failed. */
+	hn_rx_queue_free_common(hv->primary);
+	hv->primary = NULL;
 }
